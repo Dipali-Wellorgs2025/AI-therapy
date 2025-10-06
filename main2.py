@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify, Response, render_template, stream_wit
 from google.cloud.firestore import FieldFilter
 import firebase_admin
 import uuid
+from firebase_admin import storage
 import traceback
 from firebase_admin import credentials, firestore
 from datetime import datetime, timedelta, timezone 
@@ -28,7 +29,46 @@ from coping_techniques_api import coping_techniques_bp
 load_dotenv()
 
 # Initialize Flask app
+
+import firebase_admin
+from firebase_admin import credentials, firestore
+from flask import Flask, request, jsonify
+
+# Initialize Firebase Admin SDK once when app starts
+import firebase_admin
+from firebase_admin import credentials, firestore
+
+
+
+
 app = Flask(__name__)
+import firebase_admin
+from firebase_admin import credentials, firestore
+
+cred = credentials.Certificate(r"C:\Users\MY PC\Downloads\myaiproject-159d2-firebase-adminsdk-fbsvc-75785cacfb.json")
+firebase_admin.initialize_app(cred)
+db = firestore.client()
+def mark_session_ended(session_id):
+    doc_ref = db.collection("sessions").document(session_id)
+    doc_ref.update({
+        "status": "ended",           # or "Exit", whichever your app uses
+        "is_active": False,
+        "ended_at": firestore.SERVER_TIMESTAMP
+    })
+
+# Example usage inside a Flask route when session ends:
+@app.route('/api/end_session', methods=['POST'])
+def end_session():
+    session_id = request.json.get('session_id')
+    if not session_id:
+        return jsonify({"error": "Missing session_id"}), 400
+    try:
+        mark_session_ended(session_id)
+        return jsonify({"message": "Session ended successfully"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
 
 # Register profile management blueprint
 app.register_blueprint(profile_bp) #, url_prefix='/api'
@@ -51,10 +91,16 @@ if not firebase_admin._apps:
 db = firestore.client()
 
 # Initialize  client
-client = OpenAI(
-    base_url="https://api.deepseek.com/v1",
-    api_key="sk-09e270ba6ccb42f9af9cbe92c6be24d8"
-)
+
+
+import openai
+import os
+api_key = os.getenv("OPENROUTER_API_KEY")
+api_key = api_key.strip() if api_key else None
+openai.api_key = api_key
+openai.api_base = "https://openrouter.ai/v1"
+openai.api_type = "openai"
+
 """
 
 import os
@@ -536,7 +582,10 @@ BOT_SPECIALTIES = {
     "Phoenix": "You specialize in trauma support. Keep responses slow, non-triggering, validating. Invite safety and space, don’t dig too fast.",
     "River": "You support users with self-worth and identity issues. Build confidence gently, reflect strengths, normalize doubt.",
     "Ava": "You assist with family issues — tension, expectation, conflict. Focus on roles, boundaries, belonging.",
-    "Raya": "You support users in crisis. Be calm, direct, and stabilizing. Make them feel safe and not alone."
+    "Raya": "You support users in crisis. Be calm, direct, and stabilizing. Make them feel safe and not alone.",
+    "Neyu AI": "You help people with General emotional support and wellness",
+    "Neyu Wellness": "Hello, I'm here to support your health and wellness. How are you feeling today?"
+
 }
 
 BOT_STATIC_GREETINGS = {
@@ -545,7 +594,9 @@ BOT_STATIC_GREETINGS = {
     "River": "Hey, I'm **River** 💖 Let's talk about self-worth and build confidence from within.",
     "Phoenix": "Hi, I'm **Phoenix** 🔥 I'll walk beside you as we rise through trauma, together.",
     "Ava": "Hello, I'm **Ava** 🏡 Let's strengthen the ties that matter — your family.",
-    "Raya": "Hi, I'm **Raya** 🚨 You're safe now. I'm here to support you through this crisis."
+    "Raya": "Hi, I'm **Raya** 🚨 You're safe now. I'm here to support you through this crisis.",
+    "Neyu AI" : "Hello, I'm Neyu AI. I'm here to provide general emotional support and wellness guidance.",
+    "Neyu Wellness": "Hello, I'm here to support your health and wellness. How are you feeling today?"
 }
 
 ESCALATION_TERMS = [
@@ -564,7 +615,9 @@ TOPIC_TO_BOT = {
     "depression": "River",
     "trauma": "Phoenix",
     "family": "Ava",
-    "crisis": "Raya"
+    "crisis": "Raya",
+    " Neyu AI": "Generic",
+    "Neyu wellness": "Wellness"
 }
 
 # Questionnaire support
@@ -668,25 +721,26 @@ BOT_KEYWORDS = {
     ],
 
     "Raya": [  # Crisis
-        "crisis", "urgent", "problem right now",
+        "crisis", "urgent", "need help", "need advice", "problem right now",
         "serious issue", "big problem", "important", "critical", "high stress",
         "overwhelmed", "meltdown", "can't handle this", "falling apart",
         "breaking down", "about to break", "stressed out", "out of control",
         "escalating", "can't think straight", "too much going on",
-        "spinning out", "under pressure", "time sensitive","trouble coping", "seriously stressed",
+        "spinning out", "under pressure", "time sensitive", "need guidance",
+        "need to talk", "need support", "trouble coping", "seriously stressed",
         "need direction", "feeling trapped", "messy situation", "tough spot",
         "hard time", "big trouble", "urgent matter", "falling behind",
         "out of options", "backed into a corner", "can't decide", "torn",
-        "confused", "overloaded", "overthinking",
+        "confused", "overloaded", "need clarity", "overthinking",
         "high tension", "touchy situation", "complex problem", "problematic",
         "feeling lost", "don't know what to do", "tricky situation",
         "hard choice", "crossroads", "complicated", "feeling pressured",
         "time running out", "quick decision", "conflict", "dispute",
         "serious conversation", "sensitive matter", "strained relationship",
         "communication breakdown", "tough call", "difficult choice",
-        "at a loss", "urgent help", "fast moving situation",
-        "stressful moment", "pressing matter",
-        "heated moment", "stress overload", "immediate advice"
+        "at a loss", "need urgent help", "fast moving situation",
+        "stressful moment", "need resolution", "pressing matter",
+        "heated moment", "stress overload", "need immediate advice"
     ]
 }
 
@@ -811,20 +865,21 @@ import traceback
 
 
 # ------------------ Global Configurations ------------------
-GITHUB_JSON_URL = "https://raw.githubusercontent.com/Dipali-Wellorgs2025/AI-therapy/main/merged_bots_clean.json"
 BOT_RESPONSES_CACHE = {}
 CACHE_LOCK = threading.Lock()
 MARKOV_MODELS = {}
-
+GITHUB_JSON_URL =r"C:\Users\MY PC\Downloads\AI-therapy-static-model-withjson\AI-therapy-static-model-withjson\merged_bots_clean.json"
 # ------------------ Categories and Bot Mapping ------------------
-CATEGORIES = ["anxiety", "couples", "crisis", "depression", "family", "trauma"]
+CATEGORIES = ["anxiety", "couples", "crisis", "depression", "family", "trauma","Welness","Generic" ]
 BOT_MAP = {
     "anxiety": "Sage",
     "couples": "Jordan",
     "crisis": "Raya",
     "depression": "River",
     "family": "Ava",
-    "trauma": "Phoenix"
+    "trauma": "Phoenix",
+    "Wellness":"Neyu Wellness",
+    "Generic": "Neyu AI"
 }
 
 # ------------------ Templates (last fallback) ------------------
@@ -844,73 +899,114 @@ def get_bot_responses():
     with CACHE_LOCK:
         if not BOT_RESPONSES_CACHE:
             try:
-                headers = {'User-Agent': 'MentalHealthBot/1.0'}
-                resp = requests.get(GITHUB_JSON_URL, headers=headers, timeout=15)
-                resp.raise_for_status()
-                data = resp.json()
+                # Instead of requests.get(), open the local file
+                with open("merged_bots_clean.json", "r", encoding="utf-8") as f:
+                    data = json.load(f)
 
                 if not isinstance(data.get("bots"), list):
-                    raise ValueError("Invalid format: 'bots' missing or not list")
+                    raise ValueError("Invalid dataset format: 'bots' key missing or not a list")
 
                 for bot in data["bots"]:
                     bot_name = bot.get("name")
                     conversations = bot.get("conversations", [])
 
                     if bot_name and isinstance(conversations, list):
-                        # ✅ Store directly by bot name
                         BOT_RESPONSES_CACHE[bot_name] = conversations
 
-                        # Build Markov model on Assistant replies
-                        training_text = "\n".join([
-                            msg["content"].strip()
-                            for msg in conversations
-                            if msg.get("role") == "Assistant"
-                            and 3 < len(msg.get("content", "").split()) < 200
-                            and msg.get("content", "").endswith(('.', '?', '!'))
-                        ])
-                        if training_text:
-                            try:
-                                MARKOV_MODELS[bot_name] = markovify.Text(training_text, state_size=3)
-                            except Exception as e:
-                                print(f"[ERROR] Markov model failed for {bot_name}: {e}")
+                # Initialize any marker models or related data if needed
+                # MARKOV_MODELS = build_markov_models(BOT_RESPONSES_CACHE)
 
             except Exception as e:
-                print(f"[ERROR] Failed to load bot responses: {e}")
+                print(f"[ERROR] Failed to load bot responses from local file: {e}")
                 traceback.print_exc()
 
         return BOT_RESPONSES_CACHE
 
 # ------------------ Core Matching Logic ------------------
+from sentence_transformers import SentenceTransformer
+import numpy as np
+import re
+
+# Load the sentence transformer model once globally
+model  = SentenceTransformer('all-MiniLM-L6-v2')
+
 def normalize_text(text: str) -> str:
     """Lowercase + remove punctuation + trim spaces"""
     return re.sub(r'[^\w\s]', '', text.lower()).strip()
 
-def find_best_response(bot_name, user_input):
+def compute_embedding(text):
+    """Compute the sentence embedding for the input text"""
+    return model.encode(text, convert_to_tensor=False)
+
+def cosine_sim(vec1, vec2):
+    """Compute cosine similarity between two vectors"""
+    return np.dot(vec1, vec2) / (np.linalg.norm(vec1) * np.linalg.norm(vec2))
+
+def contains_common_keywords(input_text, dataset_text, keywords):
+    input_tokens = set(input_text.split())
+    dataset_tokens = set(dataset_text.split())
+    return any(k in input_tokens and k in dataset_tokens for k in keywords)
+
+from difflib import SequenceMatcher
+from sentence_transformers import SentenceTransformer, util
+
+# Load pretrained sentence transformer model
+
+def find_best_response(conversations, user_input):
     """
-    Find the best matching Assistant reply from bot's JSON.
-    ✅ Only checks for exact cleaned match (no fuzzy logic).
+    Find best matching Assistant reply from bot's JSON using semantic similarity.
+    Returns None if no match above threshold.
     """
-    conversations = get_bot_responses().get(bot_name, [])
-    if not conversations:
-        return None
+    user_questions = [msg['content'] for i, msg in enumerate(conversations) if msg['role'] == 'User']
 
-    user_input_clean = normalize_text(user_input)
+    # Embed user input and dataset questions
+    query_embedding = model.encode(user_input, convert_to_tensor=True)
+    corpus_embeddings = model.encode(user_questions, convert_to_tensor=True)
 
-    # 🔎 Exact Match Check (cleaned)
-    for i in range(0, len(conversations) - 1, 2):
-        if not (
-            conversations[i]["role"] == "User"
-            and conversations[i+1]["role"] == "Assistant"
-        ):
-            continue
+    # Compute cosine similarity scores
+    cos_scores = util.cos_sim(query_embedding, corpus_embeddings)[0]
 
-        conv_content_clean = normalize_text(conversations[i].get("content", ""))
-        if user_input_clean == conv_content_clean:
-            return conversations[i+1].get("content")
+    # Find highest scoring index
+    best_idx = cos_scores.argmax().item()
 
-    # ❌ No match found → let caller handle fallback (Markov / fake response)
-    return None
+    # Return assistant reply corresponding to best matched user message
+    # Assumes conversations are structured in alternating user-assistant pairs
+    # Find position of best matched user question in conversations
+    user_msg_count = -1
+    print(type(conversations))
+    print(conversations[:3])  # print first 3 elements
 
+    for i in range(len(conversations)):
+        if conversations[i]['role'] == 'User':
+            user_msg_count += 1
+        if user_msg_count == best_idx:
+            # Return next message content i+1 should be assistant reply
+            if i + 1 < len(conversations) and conversations[i+1]['role'] == 'Assistant':
+                return conversations[i+1]['content']
+            else:
+                return None
+
+test_questions = [
+   
+     "I want to work on my relationship with grief dreams"
+
+]
+bot_name = "Neyu AI"
+with open(r"C:\Users\MY PC\Downloads\AI-therapy-static-model-withjson\AI-therapy-static-model-withjson\merged_bots_clean.json", 'r', encoding='utf-8') as f:
+    data = json.load(f)
+
+# Extract bots dictionary
+bots = data['bots']
+
+# Select the bot whose conversations you want to use, for example, the first bot
+conversations = []
+for bot in bots:
+    if bot['name'].lower() == bot_name.lower():
+        conversations = bot['conversations']
+        break
+for question in test_questions:
+    response = find_best_response(conversations, question)
+    print(f"Q: {question}\nA: {response}\n")
 
 
 def markov_generate_response(bot_name, user_input, max_length=150):
@@ -967,33 +1063,6 @@ def stream_response(reply):
         chunk = sentence.strip()
         if chunk:
             yield chunk + " "
-#-----------------------------------------------
-
-def detect_category_with_keywords(message):
-    """
-    Category detection:
-    - 1 keyword match triggers detection
-    - Multi-word phrases still work
-    Returns: (category, confidence)
-    """
-    if not message or not isinstance(message, str):
-        return None, None
-
-    lower_msg = f" {message.lower()} "
-    category_scores = {category: 0 for category in CATEGORIES}
-
-    for category in CATEGORIES:
-        bot_name = BOT_MAP[category]
-        for keyword in BOT_KEYWORDS[bot_name]:
-            if f" {keyword} " in lower_msg:
-                category_scores[category] += 1
-
-    best_category = max(category_scores, key=lambda x: category_scores[x])
-    best_score = category_scores[best_category]
-
-    if best_score >= 1:  # allow one match
-        return best_category, "high"
-    return None, None
 
 # ------------------ Utility ------------------
 def is_gibberish(user_msg):
@@ -1025,55 +1094,14 @@ def newstream():
 
         def generate():
             try:
-                lower_msg = user_msg.lower()
-
-                # --- SAFETY & SPECIAL CHECKS ---
-                if any(term in lower_msg for term in TECHNICAL_TERMS):
-                    yield (
-                        "I understand you're asking about technical aspects, but I'm designed to focus on mental health support. "
-                        "For technical questions about training algorithms, system architecture, or development-related topics, "
-                        "please contact our developers team at [developer-support@company.com]. 🔧\n\n"
-                        "Is there anything about your mental health or wellbeing I can help you with instead?"
-                    )
-                    return
-
-                if any(term in lower_msg for term in ESCALATION_TERMS):
-                    yield (
-                        "I'm really sorry you're feeling this way. "
-                        "Please reach out to a crisis line or emergency support near you, "
-                        "or you can reach out to our SOS services. You're not alone in this. 💙"
-                    )
-                    return
-
-                if any(term in lower_msg for term in OUT_OF_SCOPE_TOPICS):
-                    yield (
-                        "This topic needs care from a licensed mental health professional. "
-                        "Please consider talking with one directly. 🤝"
-                    )
-                    return
-
-                # --- BOT SWITCHING ---
-                correct_bot = None
-                category, confidence = detect_category_with_keywords(user_msg)
-                if category:
-                    correct_bot = BOT_MAP.get(category, category)
-
-                if correct_bot and correct_bot != current_bot:
-                    yield (
-                        f"I notice you're dealing with **{category}** concerns. "
-                        f"**{correct_bot}** specializes in this area and can provide more targeted support. "
-                        "Would you like to switch? 🔄"
-                    )
-                    return
-
-                # --- GIBBERISH CHECK ---
                 if is_gibberish(user_msg):
                     yield "Sorry, I didn't get that. Could you please rephrase? 😊"
                     return
-
-                # --- PRIORITIZED RESPONSE (JSON → Markov → Fake) ---
-                reply = find_best_response(current_bot, user_msg)
-
+                
+                # --- PRIORITIZED RESPONSE ---
+                reply = None
+                reply = find_best_response(current_bot, user_msg, threshold=0.6)
+                
                 if not reply:
                     reply = markov_generate_response(current_bot, user_msg, max_length=120)
 
@@ -1081,9 +1109,8 @@ def newstream():
                     reply = fake_response()
 
                 # --- Stream the reply ---
-                yield "\n\n"
                 for chunk in stream_response(reply):
-                    yield chunk
+                    yield f"data: {chunk}\n\n"
 
                 # --- Save to Firestore ---
                 try:
@@ -1111,16 +1138,38 @@ def newstream():
         print(f"[CRITICAL] Endpoint error: {e}")
         return jsonify({"error": "Internal server error"}), 500
 
+def load_bots_data():
+    try:
+        with open("merged_bots_clean.json", "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("bots", [])
+    except Exception as e:
+        print(f"[ERROR] Loading bot data failed: {e}")
+        traceback.print_exc()
+        return []
 
+# Fetch bot responses, caching for efficiency
+BOT_DATA = load_bots_data()
 
-
+# Function to find a response in the static data
+def find_response_in_bots(user_msg):
+    for bot in BOT_DATA:
+        conversations = bot.get("conversations", [])
+        for convo in conversations:
+            if convo["role"] == "User" and user_msg.lower() in convo["content"].lower():
+                # Find the "Assistant" reply following the user message
+                index = conversations.index(convo)
+                for next_convo in conversations[index+1:]:
+                    if next_convo["role"] == "Assistant":
+                        return next_convo["content"]
+    return None
              
 def handle_message(data):
     import re
     import time
     from datetime import datetime, timezone
 
-    user_msg = data.get("message", "")
+    user_msg = data.get("message", "I want to work on my relationship with grief dreams")
     user_name = data.get("user_name", "User")
     user_id = data.get("user_id", "unknown")
     issue_description = data.get("issue_description", "")
@@ -1166,193 +1215,15 @@ def handle_message(data):
         yield "Sorry, I didn't get that. Could you please rephrase? 😊"
         return
 
-    ctx = get_session_context(session_id, user_name, issue_description, preferred_style)
+    response_content = find_response_in_bots(user_msg)
+    if response_content:
+        yield response_content
+        return
 
-    skip_deep = bool(re.search(r"\b(no deep|not ready|just answer|surface only|too much|keep it light|short answer)\b", user_msg.lower()))
-    wants_to_stay = bool(re.search(r"\b(i want to stay|keep this bot|don't switch|stay with)\b", user_msg.lower()))
+    # If no match found, fallback to a generic template or message
+    fallback_response = "Sorry, I couldn't find a relevant response. Can you tell me more?"
+    yield fallback_response
 
-    def classify_topic_with_confidence(message):
-        try:
-            classification_prompt = f"""
-You are a mental health topic classifier. Analyze the message and determine:
-1. The primary topic category
-2. Confidence level (high/medium/low)
-3. Whether it's a generic greeting/small talk
-
-Categories:
-- anxiety
-- couples
-- depression
-- trauma
-- family
-- crisis
-- general
-
-Message: \"{message}\"
-
-Respond in this format:
-CATEGORY: [category]
-CONFIDENCE: [high/medium/low]
-IS_GENERIC: [yes/no]
-"""
-            classification = client.chat.completions.create(
-                model="deepseek-chat",
-                messages=[
-                    {"role": "system", "content": "You are a precise classifier. Follow the exact format requested."},
-                    {"role": "user", "content": classification_prompt}
-                ],
-                temperature=0.1,
-                max_tokens=100
-            )
-            response = classification.choices[0].message.content.strip()
-            category, confidence, is_generic = None, None, False
-            for line in response.split("\n"):
-                if line.startswith("CATEGORY:"):
-                    category = line.split(":", 1)[1].strip().lower()
-                elif line.startswith("CONFIDENCE:"):
-                    confidence = line.split(":", 1)[1].strip().lower()
-                elif line.startswith("IS_GENERIC:"):
-                    is_generic = line.split(":", 1)[1].strip().lower() == "yes"
-            return category, confidence, is_generic
-        except Exception as e:
-            print("Classification failed:", e)
-            return "general", "low", True
-
-    category, confidence, is_generic = classify_topic_with_confidence(user_msg)
-
-    if category and category != "general" and category in TOPIC_TO_BOT:
-        correct_bot = TOPIC_TO_BOT[category]
-        if confidence == "high" and not is_generic and not wants_to_stay and correct_bot != current_bot:
-            yield (
-                f"I notice you're dealing with **{category}** concerns. **{correct_bot}** specializes in this area "
-                f"and can provide more targeted support. Would you like to switch? 🔄"
-            )
-            return
-
-    bot_prompt_dict = BOT_PROMPTS.get(current_bot, {})
-    bot_prompt = bot_prompt_dict.get("prompt", "") if isinstance(bot_prompt_dict, dict) else str(bot_prompt_dict)
-
-    filled_prompt = bot_prompt.replace("{{user_name}}", user_name)\
-                              .replace("{{issue_description}}", issue_description)\
-                              .replace("{{preferred_style}}", preferred_style)
-    filled_prompt = re.sub(r"\{\{.*?\}\}", "", filled_prompt)
-
-    recent = "\n".join(f"{m['sender']}: {m['message']}" for m in ctx["history"][-6:]) if ctx["history"] else ""
-    context_note = (
-        "Note: User prefers lighter conversation - keep response supportive but not too deep."
-        if skip_deep else ""
-    )
-
-    guidance = f"""
-You are {current_bot}, a specialized mental health support bot.
-
-CORE PRINCIPLES:
-- Be **warm, empathetic, and comprehensive**
-- Provide **independent, complete support**
-- Use **natural flow** with appropriate emojis
-- NEVER include stage directions like (inhale) or (smiles)
-- Skip text in parentheses completely
-- Use [inhale 4], [hold 4], [exhale 4] style action cues if guiding breathing
-- Maintain a friendly but **firm** tone when needed
-
-REPLY FORMAT RULES:
-1. Always start your reply on a **new paragraph** (leave at least one blank line before speaking).
-2. Never repeat or rephrase the user's message.
-3. Do not start with quotation marks or “You said…”.
-4. Write 3–5 sentences in a natural tone.
-5. Use bold only with double asterisks.
-6. Use 1–2 emojis max.
-7. Ask one thoughtful follow-up question unless the user is overwhelmed.
-"""
-
-    prompt = f"""{guidance}
-
-{filled_prompt}
-
-Recent messages:
-{recent}
-
-{context_note}
-
-Respond in a self-contained, complete way:
-"""
-
-    MAX_RETRIES = 2
-    RETRY_DELAY = 1  # seconds
-
-    for attempt in range(MAX_RETRIES):
-        try:
-            response_stream = client.chat.completions.create(
-                model="deepseek-chat",
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.6,
-                max_tokens=500,
-                presence_penalty=0.5,
-                frequency_penalty=0.3,
-                stream=True
-            )
-
-            # --- OOM-safe streaming ---
-            yield "\n\n"
-            buffer = ""
-            reply_parts = []  # for final logging only
-            first_token = True
-
-            for chunk in response_stream:
-                delta = chunk.choices[0].delta
-                if delta and delta.content:
-                    token = delta.content
-                    reply_parts.append(token)  # store for final reply later
-
-                    if first_token:
-                        first_token = False
-                        continue
-
-                    buffer += token
-                    if token in [".", "!", "?", ",", " "] and len(buffer.strip()) > 10:
-                        yield buffer
-                        buffer = ""
-
-            if buffer.strip():
-                yield buffer
-
-            final_reply = "".join(reply_parts)
-
-            now = datetime.now(timezone.utc).isoformat()
-            ctx["history"].append({
-                "sender": "User",
-                "message": user_msg,
-                "timestamp": now,
-                "classified_topic": category,
-                "confidence": confidence
-            })
-            ctx["history"].append({
-                "sender": current_bot,
-                "message": final_reply,
-                "timestamp": now
-            })
-
-            ctx["session_ref"].set({
-                "user_id": user_id,
-                "bot_name": current_bot,
-                "bot_id": category,
-                "messages": ctx["history"],
-                "last_updated": firestore.SERVER_TIMESTAMP,
-                "issue_description": issue_description,
-                "preferred_style": preferred_style,
-                "is_active": True,
-                "last_topic_confidence": confidence
-            }, merge=True)
-
-            break  # success
-
-        except Exception as e:
-            if attempt < MAX_RETRIES - 1:
-                time.sleep(RETRY_DELAY)
-                continue
-            import traceback
-            traceback.print_exc()
-            yield "I'm having a little trouble right now. Let's try again in a moment – I'm still here for you. 💙"
 
 
         
@@ -1406,9 +1277,14 @@ Important Rules:
 
 
 
+from flask import request, Response
+import time
+import json
+
+@app.route("/api/stream", methods=["GET"])
 @app.route("/api/stream", methods=["GET"])
 def stream():
-    """Streaming endpoint for real-time conversation"""
+    # Collect data from query parameters, all input comes from the user
     data = {
         "message": request.args.get("message", ""),
         "botName": request.args.get("botName"),
@@ -1417,7 +1293,24 @@ def stream():
         "issue_description": request.args.get("issue_description", ""),
         "preferred_style": request.args.get("preferred_style", "Balanced")
     }
-    return Response(handle_message(data), mimetype="text/event-stream")
+    
+    # Example function to generate streaming response based on data
+    def generate_stream():
+        # Example: split message by words for streaming simulation
+        words = data["message"].split()
+        for word in words:
+            chunk = {
+                "message": word,
+                "botName": data["botName"],
+                "user_name": data["user_name"],
+                "user_id": data["user_id"],
+                "issue_description": data["issue_description"],
+                "preferred_style": data["preferred_style"]
+            }
+            yield f"data: {json.dumps(chunk)}\n\n"
+            time.sleep(0.5)  # simulate streaming delay
+
+    return Response(generate_stream(), mimetype="text/event-stream")
 
         
     
@@ -1488,17 +1381,58 @@ def generate_session_summary():
     try:
         user_id = request.args.get("user_id")
         bot_name = request.args.get("botName")
+
+        print(f"Received request with user_id={user_id}, bot_name={bot_name}")
+
         if not user_id or not bot_name:
+            print("Missing required parameters.")
             return jsonify({"error": "Missing user_id or botName"}), 400
 
         session_id = f"{user_id}_{bot_name}"
-        doc = db.collection("sessions").document(session_id).get()
+        doc_ref = db.collection("sessions").document(session_id)
+        doc = doc_ref.get()
+
         if not doc.exists:
+            print(f"No session document found for ID {session_id}")
             return jsonify({"error": "Session not found"}), 404
 
-        messages = doc.to_dict().get("messages", [])
+        data = doc.to_dict()
+        print(f"Session data retrieved: {data}")
+
+        messages = data.get("messages")
         if not messages:
-            return jsonify({"error": "No messages to summarize"}), 404
+            print(f"No messages found in session {session_id}")
+            return jsonify({"error": "No messages found"}), 404
+
+        transcript = "\n".join(f"{m['sender']}: {m['message']}" for m in messages)
+
+        prompt = f"Summarize the following conversation:\n{transcript}"
+
+        try:
+            response = openai.chat.completions.create(
+                model="your-model",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.5,
+                max_tokens=600
+            )
+            summary_text = response.choices[0].message.content.strip()
+            print(f"Summary generated: {summary_text}")
+        except Exception as e:
+            print(f"Error during summary generation: {e}")
+            return jsonify({"error": "Failed to generate summary"}), 500
+
+        doc_ref.update({
+            "summary": summary_text,
+            "ended_at": firestore.SERVER_TIMESTAMP
+        })
+
+        return jsonify({"summary": summary_text})
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error": "Server error occurred"}), 500
+
 
         # Build transcript
         transcript = "\n".join([f"{m['sender']}: {m['message']}" for m in messages])
@@ -1523,7 +1457,7 @@ Generate the report now:
 """
 
         response = client.chat.completions.create(
-            model="deepseek-chat",
+            model="gpt-4o-mini",
             messages=[{"role": "user", "content": prompt}],
             temperature=0.5,
             max_tokens=600
@@ -1568,7 +1502,9 @@ def get_history():
             "River": "depression",
             "Phoenix": "trauma",
             "Ava": "family",
-            "Raya": "crisis"
+            "Raya": "crisis",
+            "Neyu AI": "Generic",
+            "Neyu Wellness":"Wellness"
         }
         bot_id = bots.get(bot_name)
         if not bot_id:
@@ -1637,7 +1573,9 @@ def get_recent_sessions():
             "depression": "River",
             "trauma": "Phoenix",
             "family": "Ava",
-            "crisis": "Raya"
+            "crisis": "Raya",
+            "Neyu AI": "Generic",
+            "Neyu Wellness":"Wellness"
         }
 
         sessions = []
@@ -1721,7 +1659,9 @@ def get_last_active_session():
             "depression": "River",
             "trauma": "Phoenix",
             "family": "Ava",
-            "crisis": "Raya"
+            "crisis": "Raya",
+            "Neyu AI": "Generic",
+            "Neyu Wellness":"Wellness"
         }
 
         latest_doc = None
@@ -1784,8 +1724,8 @@ Conversation:
 2-line summary:"""
 
 
-                    response = client.chat.completions.create(
-                        model="deepseek-chat",
+                    response = openai.chat.completions.create(
+                        model="gpt-4o-mini",
                         messages=[{"role": "user", "content": summary_prompt}],
                         temperature=0.5,
                         max_tokens=100
@@ -2015,7 +1955,7 @@ def edit_journal():
 
 # Helper function: Classify category
 def classify_category(step1, step2, step3):
-    categories = ["anxiety", "couples", "crisis", "depression", "family", "trauma"]
+    categories = ["anxiety", "couples", "crisis", "depression", "family", "trauma","Generic","wellness"]
     text = f"Step1: {step1}\nStep2: {step2}\nStep3: {step3}"
 
     prompt = f"""
@@ -2027,8 +1967,8 @@ def classify_category(step1, step2, step3):
     {text}
     """
 
-    response = client.chat.completions.create(
-        model="deepseek-chat",
+    response = openai.chat.completions.create(
+        model="gpt-4o-mini",
         messages=[{"role": "user", "content": prompt}],
         temperature=0.2
     )
@@ -2227,24 +2167,10 @@ def convert_intensity(intensity):
 
 
 
-
-
 if __name__ == "__main__":
     app.run(debug=True, port=5000, host="0.0.0.0")
 
  
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
